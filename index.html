@@ -380,8 +380,8 @@ const INC=['Producto dañado','Caducidad corta'];
 
 /* ---------- utilidades ---------- */
 const $=s=>document.querySelector(s);
-const EN_GOOGLE=!!(window.google&&google.script&&google.script.run);
-const EXEC_OK=u=>/^https:\/\/script\.google\.com\/(a\/[^\/]+\/)?macros\/s\/[\w-]+\/exec$/.test(u||'');
+const HOSTG=String(location.hostname||'');const EN_GOOGLE=HOSTG.endsWith('.googleusercontent.com')||HOSTG==='script.google.com'||!!(window.google&&google.script&&google.script.run);
+const EXEC_OK=u=>typeof u==='string'&&u.indexOf('https:'+'/'+'/script.google.com/')===0&&u.indexOf('/macros/s/')>0&&u.slice(-5)==='/exec'&&u.indexOf(' ')<0;
 function execUrl(){let h='';try{h=decodeURIComponent((location.hash||'').replace(/^#app=/,'')).trim()}catch(_){}
   if(EXEC_OK(h)){try{localStorage.setItem('tc_exec',h)}catch(_){}try{history.replaceState(null,'',location.pathname+location.search)}catch(_){}return h}
   try{const g=localStorage.getItem('tc_exec');if(EXEC_OK(g))return g}catch(_){}return ''}
@@ -1368,8 +1368,7 @@ function autoAct(v){/* se recarga sola cuando no hay nada abierto ni cambios por
   const libre=()=>!COLA.length&&!VUELO&&!M.classList.contains('on')&&!document.querySelector('input:focus,textarea:focus,select:focus');
   if(libre()){try{navigator.serviceWorker&&navigator.serviceWorker.getRegistration().then(g=>g&&g.update())}catch(_){}marca();setTimeout(()=>location.reload(),600);return}
   const b=$('#newv');if(b)b.hidden=false;setTimeout(()=>{if(libre()){marca();location.reload()}},30000)}
-if(!EN_GOOGLE&&'serviceWorker' in navigator){navigator.serviceWorker.register('sw.js').catch(()=>{});
-  navigator.serviceWorker.addEventListener('controllerchange',()=>{if(window.__swRecarga)return;window.__swRecarga=1})}
+if(!EN_GOOGLE){try{if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{})}catch(_){}}
 $('#newvB').onclick=()=>{try{window.top.location.reload()}catch(_){try{location.reload()}catch(__){toast('Cierra y vuelve a abrir la Torre de Control')}}};
 $('#tvb').onclick=()=>setTV(!document.body.classList.contains('tv'));
 document.addEventListener('dblclick',e=>{if(document.body.classList.contains('tv')&&!e.target.closest('button'))setTV(false)});
@@ -1479,9 +1478,9 @@ function ajustarCan(){if(!YO)return;ADM=['admin','jefe'].includes(YO.rol);const 
 const cabLg=sub=>`<div class="lgh"><img alt="Comercializadora Almanza" src="${LOGO}"><h1>TORRE DE CONTROL<small>${sub}</small></h1></div>`;
 function pantalla(html){$('#app').hidden=true;M.classList.remove('on');M.innerHTML='';L$.hidden=false;L$.innerHTML=html}
 function verEnlace(){pantalla(`<div class="lg">${cabLg('Conectar la app')}<p class="mut" style="text-align:center;max-width:420px;margin:0 auto 12px">Pega el enlace de la Torre de Control (el que termina en <b>/exec</b>). Solo se hace una vez y se guarda en este equipo.</p>
-  <input id="exIn" type="url" inputmode="url" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="https://script.google.com/macros/s/…/exec" style="width:100%;max-width:420px;display:block;margin:0 auto">
+  <input id="exIn" type="url" inputmode="url" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Pega aquí el enlace de la Torre" style="width:100%;max-width:420px;display:block;margin:0 auto">
   <p class="err" id="exMsg" style="text-align:center"></p><div style="text-align:center"><button class="pri" id="exOk">Conectar</button></div>${CRED}</div>`);
-  $('#exOk').onclick=()=>{const u=$('#exIn').value.trim().split('?')[0].split('#')[0].replace(/\/dev$/,'/exec');if(!EXEC_OK(u)){$('#exMsg').textContent='Ese enlace no es el de la Torre (debe ser script.google.com/…/exec).';return}try{localStorage.setItem('tc_exec',u)}catch(_){}location.reload()}}
+  $('#exOk').onclick=()=>{let u=$('#exIn').value.trim().split('?')[0].split('#')[0];if(u.slice(-4)==='/dev')u=u.slice(0,-4)+'/exec';if(!EXEC_OK(u)){$('#exMsg').textContent='Ese enlace no es el de la Torre. Pídele a Jhony el enlace correcto (termina en /exec).';return}try{localStorage.setItem('tc_exec',u)}catch(_){}location.reload()}}
 function verLogin(msg){
   pantalla(`<form class="lg" id="lgf">${cabLg('CEDIS · Comercializadora Almanza')}
     <label>Usuario<input type="text" id="lu" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false" maxlength="30" required></label>
