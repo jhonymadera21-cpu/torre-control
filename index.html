@@ -1128,11 +1128,11 @@ setTimeout(()=>cargaFlota(true),4000);setInterval(()=>cargaFlota(),60000);
 const uNum=u=>{const m=String(u&&u.nombre||'').match(/unidad\s*0*(\d+)/i);return m?m[1]:''};
 const capT=u=>{const m=String(u&&u.cap||'').replace(',','.').match(/\d+(\.\d+)?/);return m?+m[0]:0};
 const tFmt=t=>String(Math.round(t*10)/10);
-const UE_ORD={ok:0,ruta:1,taller:2,baja:3},UE_IC={ok:'✅',ruta:'🚚',taller:'🔧',baja:'⛔'};
+const UE_ORD={ok:0,ruta:1,baja:3},UE_IC={ok:'✅',ruta:'🚚',baja:'⛔'};
 function uEstado(u,rid){
   const f=FLOTA&&FLOTA.units?FLOTA.units.find(x=>x.num&&x.num===uNum(u)):null;
-  if(f&&f.taller)return {k:'taller',txt:'en taller'+(f.taller.donde?' ('+f.taller.donde+')':'')};
-  if(f&&f.activa===false)return {k:'baja',txt:'fuera de servicio'};
+  if(f&&f.taller)return {k:'baja',txt:'fuera de servicio · en taller'+(f.taller.donde?' ('+f.taller.donde+')':'')};
+  if(f&&f.activa===false)return {k:'baja',txt:'fuera de servicio'+(f.parada?' · '+f.parada:'')};
   const o=R.find(x=>x.uid===u.id&&x.id!==rid&&stage(x)<6&&!x._movTo);
   if(o)return {k:'ruta',txt:(o.sal?'en ruta':'asignada')+' · '+o.nombre};
   return {k:'ok',txt:'disponible'}}
@@ -1144,9 +1144,9 @@ function flotaPanel(){
   const L=C.unidades.filter(u=>u.activo!==false);if(!L.length)return '';
   const E=L.map(u=>({u,e:uEstado(u,null),t:capT(u)})).sort((a,b)=>(UE_ORD[a.e.k]-UE_ORD[b.e.k])||((+uNum(a.u)||999)-(+uNum(b.u)||999)));
   const n=k=>E.filter(x=>x.e.k===k),disp=n('ok'),tons=disp.reduce((a,x)=>a+x.t,0);
-  const fecha=FLOTA?'Taller y bajas según la app de flotilla · '+new Date(FLOTA.ts).toLocaleTimeString('es-MX',{hour:'2-digit',minute:'2-digit'}):'Sin datos de la app de flotilla todavía';
+  const fecha=FLOTA?'Fuera de servicio según la app de flotilla · '+new Date(FLOTA.ts).toLocaleTimeString('es-MX',{hour:'2-digit',minute:'2-digit'}):'Sin datos de la app de flotilla todavía';
   return `<section class="panel flota"><div class="flh"><h2>Flotilla de reparto</h2><span class="mut">${esc(fecha)}</span></div>
-  <div class="flk"><span>✅ <b>${disp.length}</b> disponibles · <b>${tFmt(tons)} t</b> de capacidad</span><span>🚚 <b>${n('ruta').length}</b> asignadas o en ruta</span><span>🔧 <b>${n('taller').length}</b> en taller</span><span>⛔ <b>${n('baja').length}</b> fuera de servicio</span></div>
+  <div class="flk"><span>✅ <b>${disp.length}</b> disponibles · <b>${tFmt(tons)} t</b> de capacidad</span><span>🚚 <b>${n('ruta').length}</b> asignadas o en ruta</span><span>⛔ <b>${n('baja').length}</b> fuera de servicio</span></div>
   <div class="flc">${E.map(x=>`<span class="fu fu-${x.e.k}" title="${esc(x.u.nombre+(x.u.placas?' · '+x.u.placas:'')+(x.u.cap?' · '+x.u.cap:'')+' · '+x.e.txt)}"><b>${esc(uNum(x.u)||x.u.nombre)}</b><small>${x.t?tFmt(x.t)+' t':'— t'}</small></span>`).join('')}</div></section>`}
 /* ===== fin v3.1 ===== */
 
@@ -1445,7 +1445,7 @@ function subDay(){
 }
 
 /* ---------- Google Apps Script: sesión, usuarios y datos ---------- */
-const VER='3.1';
+const VER='3.1.2';
 const CRED=`<div class="cred">Desarrollado por Enrique Díaz Lerma · v${VER}<span class="sop">soporte · J. Madera</span></div>`;
 const ROLN={admin:'Administrador',jefe:'Jefe de almacén',captura:'Capturista',surtidor:'Surtidor A',recepcion:'Recepción',consulta:'Consulta',tv:'Pantalla TV'};
 const LOGO=$('.logo').src,L$=$('#login');
