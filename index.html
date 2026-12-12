@@ -873,22 +873,22 @@ function rango(){const t=pd(TODAY);let a,b;
   else{a=pd(IND.from||TODAY);b=pd(IND.to||TODAY);if(a>b){const z=a;a=b;b=z}}
   const L=[];for(let d=new Date(a);d<=b&&L.length<186;d.setDate(d.getDate()+1))L.push(ymd(d));return L}
 const isLive=d=>d===TODAY&&DAY===TODAY;
-async function loadInd(){if(!db||IND.busy)return;if(!HIST_C){IND.busy=true;for(let i=0;i<30&&!HIST_C;i++)await new Promise(r=>setTimeout(r,500));IND.busy=false}const days=rango();IND.key=days[0]+'|'+days[days.length-1];IND.busy=true;IND.prog=0;IND.fail=0;
-  const need=days.filter(d=>!isLive(d)&&(d===TODAY||IND.cache[d]===undefined));let done=0;
-  const one=async d=>{const base='dias/'+d+'/';
-    try{const [r,a,x]=await Promise.all([db.collection(base+'rutas').get(),d===DIA_SUB?db.collection(base+'asis').get():{docs:[]},d===DIA_SUB?db.collection(base+'recepcion').get():{docs:[]}]);
-      IND.cache[d]={R:r.docs.map(s=>norm(Object.assign({id:s.id},s.data()||{}))).filter(x=>!x.orig),A:Object.fromEntries(a.docs.map(s=>[s.id,s.data()||{}])),X:x.docs.map(s=>s.data()||{})}}
-    catch(_){IND.fail++}
-    done++;IND.prog=Math.round(done/need.length*100);if(done%6===0&&VIEW==='ind'&&!M.classList.contains('on'))render()};
+async function loadInd(){if(IND.busy)return;const days=rango(),key=days[0]+'|'+days[days.length-1];IND.key=key;IND.busy=true;IND.prog=35;IND.fail=0;
   if(VIEW==='ind'&&!M.classList.contains('on'))render();
-  for(let i=0;i<need.length;i+=6)await Promise.all(need.slice(i,i+6).map(one));
-  IND.busy=false;IND.shown=IND.key;if(!M.classList.contains('on'))render()}
+  try{const r=await GS('api_ind',TOK,days[0],days[days.length-1]);
+    if(!r||r.auth===false||!r.ok)throw new Error((r&&r.err)||'sin datos');
+    const C2={};days.forEach(d=>{const D=(r.dias||{})[d]||{};
+      /* una ruta que pasó a otro día (mov) cuenta en el día que salió o se entregó: ahí está su copia */
+      C2[d]={R:(D.rutas||[]).map(x=>norm(x)).filter(x=>!x.mov),A:D.asis||{},X:D.recepcion||[]}});
+    IND.cache=C2}
+  catch(_){IND.fail=1}
+  IND.busy=false;IND.prog=100;IND.shown=key;if(!M.classList.contains('on'))render()}
 function calc(days){
   const o={dias:[],B:{},A:{},Rp:{},P:{},rec:{n:0,imp:0,dur:[],inc:0},tk:{n:0,min:[],err:0},cg:{n:0,min:[],err:0},mu:{s:[],c:[],x:[]},ent:[]};
   const nm=(id,fb)=>pName(id,fb)||fb||'—';
   const dur=(a,b,L)=>{if(a&&b&&b>a){const m=typeof effMin==='function'?effMin(a,b).real:(b-a)/6e4;if(m<16*60){L&&L.push(m);return m}}return null};
-  days.forEach(d=>{const D=isLive(d)?{R,A:ASIS,X:REC}:IND.cache[d];if(!D)return;const rs=D.R||[];
-    const row={d,dow:pd(d).getDay(),rutas:rs.length,plan:0,sur:0,tks:0,err:0,ent:0};
+  days.forEach(d=>{const D=IND.cache[d];if(!D)return;const rs=D.R||[];
+    const row={d,dow:pd(d).getDay(),rutas:rs.length,plan:0,sur:0,tks:0,err:0,sal:0,ent:0,entN:0};
     rs.forEach(r=>{const sh=share(r);row.plan+=(+r.imp||0);
       act(r).forEach(b=>{const t=r.tk[b.k];row.tks++;const e=+t.err||0;row.err+=e;o.tk.err+=e;
         if(t.fin){row.sur+=sh;o.tk.n++}
@@ -900,7 +900,8 @@ function calc(days){
         x.dias.add(d);x.n++;x.imp+=(+r.imp||0);x.err+=(+c.err||0);o.cg.n++;o.cg.err+=(+c.err||0);const m=dur(c.ini,c.fin,x.min);if(m!=null)o.cg.min.push(m);
         eqOf(c).filter(i=>i!==c.cid).forEach(i=>{const y=o.A[i]=o.A[i]||{id:i,nom:nm(i),dias:new Set(),n:0,imp:0,min:[],err:0,apoyo:0};y.apoyo++})}
       if(r.cid&&r.sal){const x=o.Rp[r.cid]=o.Rp[r.cid]||{id:r.cid,nom:nm(r.cid,r.cn),dias:new Set(),n:0,imp:0,min:[],ent:0};
-        x.dias.add(d);x.n++;x.imp+=(+r.imp||0);row.ent+=(+r.imp||0);if(r.ent){x.ent++;const m=dur(r.sal,r.ent,x.min);if(m!=null)o.ent.push(m)}}
+        x.dias.add(d);x.n++;x.imp+=(+r.imp||0);if(r.ent){x.ent++;const m=dur(r.sal,r.ent,x.min);if(m!=null)o.ent.push(m)}}
+      if(r.sal)row.sal+=(+r.imp||0);if(r.ent){row.ent+=(+r.imp||0);row.entN++}
       dur(r.creado,tFirst(r),o.mu.s);dur(tLast(r),c.ini,o.mu.c);dur(c.fin,r.sal,o.mu.x)});
     Object.entries(D.A||{}).forEach(([pid,a])=>{const x=o.P[pid]=o.P[pid]||{id:pid,nom:nm(pid),lista:0,pres:0,st:{},des:[],com:[]};x.lista++;
       const h=(a.h&&a.h.length?a.h:[{e:a.e,at:a.at}]).filter(s=>s&&s.e).slice().sort((p,q)=>(p.at||0)-(q.at||0)),seen=new Set();
@@ -933,21 +934,21 @@ function vInd(){
   if(!IND.busy&&IND.key!==k)setTimeout(loadInd,0);
   const per=[['sem','Esta semana'],['semp','Semana pasada'],['mes','Este mes'],['mesp','Mes pasado'],['90','Últimos 90 días'],['rg','Rango']];
   let h=`<section class="panel"><div class="row"><div class="filters" style="margin:0">${per.map(([v,l])=>`<button data-ip="${v}" class="${IND.p===v?'on':''}">${l}</button>`).join('')}</div>${IND.p==='rg'?`<input type="date" id="ifr" value="${IND.from||days[0]}" aria-label="Desde"><input type="date" id="ito" value="${IND.to||days[days.length-1]}" aria-label="Hasta">`:''}<span class="sp"></span><span class="mut">${esc(fecha(days[0]))} – ${esc(fecha(days[days.length-1]))}</span><button id="indCopy" class="ghost" title="Copiar resumen para WhatsApp">Copiar resumen</button><button id="indUp" class="ghost">Actualizar</button></div>
-  ${IND.busy||IND.shown!==k?`<div class="track" style="--c:var(--s2);height:8px;margin-top:10px"><i style="width:${Math.max(3,IND.prog)}%"></i></div><p class="mut" style="margin:6px 0 0">Juntando datos de ${days.length} día${days.length===1?'':'s'}…</p>`:''}<p class="lh" style="margin:6px 0 0">Las rutas, tickets y cargas salen del historial de la hoja. Asistencia y recepción por ahora solo cuentan el día abierto.</p>${IND.fail?`<p class="err" style="margin:6px 0 0">No se pudieron leer ${IND.fail} día(s). Toca Actualizar.</p>`:''}</section>`;
-  if(IND.shown!==k&&IND.busy)return h;
+  ${IND.busy||IND.shown!==k?`<div class="track" style="--c:var(--s2);height:8px;margin-top:10px"><i style="width:${Math.max(3,IND.prog)}%"></i></div><p class="mut" style="margin:6px 0 0">Juntando datos de ${days.length} día${days.length===1?'':'s'}…</p>`:''}<p class="lh" style="margin:6px 0 0">Todo sale del historial guardado: rutas, tickets, carga, salida, entrega, asistencia y recepción. Cada ruta cuenta una sola vez, en el día que salió o se entregó.</p>${IND.fail?`<p class="err" style="margin:6px 0 0">No se pudo leer el historial. Revisa la conexión y toca Actualizar.</p>`:''}</section>`;
+  if(IND.shown!==k||IND.busy||IND.fail)return h;
   const o=calc(days),v=o.avg,nd=o.dias.length,S=(L,f)=>L.reduce((a,x)=>a+f(x),0);
   if(!nd)return h+`<div class="panel empty">No hay rutas registradas en este periodo.</div>`;
-  const plan=S(o.dias,x=>x.plan),sur=S(o.dias,x=>x.sur),tks=S(o.dias,x=>x.tks);
+  const plan=S(o.dias,x=>x.plan),sur=S(o.dias,x=>x.sur),tks=S(o.dias,x=>x.tks),nr=S(o.dias,x=>x.rutas),ent=S(o.dias,x=>x.ent),entN=S(o.dias,x=>x.entN),pc0=x=>plan?Math.round(x/plan*100):0;
   const kp=(l,b,i,c)=>`<div class="kpi" style="--c:var(${c})"><span>${l}</span><b class="num">${b}</b><i>${i}</i></div>`;
-  h+=`<div class="kpis ik">${kp('Importe planeado',mx(plan),mx(plan/nd)+' por día · '+nd+' días','--s0')}${kp('Surtido',mx(sur),(plan?Math.round(sur/plan*100):0)+'% de lo planeado','--s1')}${kp('Tickets surtidos',o.tk.n,'de '+tks+' · '+fmin(v.tk)+' por ticket','--s2')}${kp('Errores de surtido',o.tk.err,(o.tk.n?(o.tk.err/o.tk.n*100).toFixed(1):'0')+' por cada 100 tickets','--bad')}
-  ${kp('Rutas cargadas',o.cg.n,fmin(v.cg)+' promedio · '+o.cg.err+' errores','--s3')}${kp('Espera para cargar',fmin(avg(o.mu.c)),'cargada sin salir '+fmin(avg(o.mu.x)),'--warn')}${kp('Entrega promedio',fmin(v.ent),o.ent.length+' entregas medidas','--s5')}${kp('Recepción',o.rec.n,mx(o.rec.imp)+' · '+o.rec.inc+' con incidencias','--s4')}</div>`;
+  h+=`<div class="kpis ik">${kp('Importe planeado',mx(plan),nr+' rutas · '+mx(plan/nd)+' por día · '+nd+' días','--s0')}${kp('Surtido',mx(sur),pc0(sur)+'% de lo planeado · '+o.tk.n+' de '+tks+' tickets','--s1')}${kp('Entregado',mx(ent),pc0(ent)+'% de lo planeado · '+entN+' de '+nr+' rutas','--s5')}${kp('Errores de surtido',o.tk.err,(o.tk.n?(o.tk.err/o.tk.n*100).toFixed(1):'0')+' por cada 100 tickets surtidos','--bad')}
+  ${kp('Rutas cargadas',o.cg.n,'de '+nr+' · '+fmin(v.cg)+' promedio · '+o.cg.err+' errores de carga','--s3')}${kp('Espera para cargar',fmin(avg(o.mu.c)),'cargada sin salir '+fmin(avg(o.mu.x)),'--warn')}${kp('Entrega promedio',fmin(v.ent),o.ent.length+' entregas medidas','--s5')}${kp('Recepción',o.rec.n,mx(o.rec.imp)+' · '+o.rec.inc+' con incidencias','--s4')}</div>`;
   const al=indAlerts(o);
   h+=`<section class="panel"><h2>Para revisar</h2>${al.length?`<ul class="alist">${al.map(x=>`<li>${x}</li>`).join('')}</ul>`:'<div class="empty">Nada fuera de lo normal en este periodo.</div>'}</section>`;
   const mxW=Math.max(1,...o.W.map(x=>x.plan));
   h+=`<div class="grid2"><section class="panel"><h2>Carga por día de la semana<span class="sp"></span><span class="lh">promedio por día</span></h2><div class="adv soft">${o.W.map(x=>`<div class="lab">${DOW[x.w]}</div><div class="track" style="--c:var(${o.top===x&&o.W.length>1?'--red':'--s2'})"><i style="width:${(x.plan/mxW*100).toFixed(1)}%"></i><em><span>${mx(x.plan)}</span><span>${x.rutas.toFixed(1)} rutas · ${Math.round(x.tks)} tickets</span></em></div>`).join('')}</div></section>`;
-  const grp=days.length>35;const G={};o.dias.forEach(x=>{let key=x.d;if(grp){const t=pd(x.d);t.setDate(t.getDate()-t.getDay());key=ymd(t)}const g=G[key]=G[key]||{plan:0,sur:0,n:0};g.plan+=x.plan;g.sur+=x.sur;g.n++});
+  const grp=days.length>35;const G={};o.dias.forEach(x=>{let key=x.d;if(grp){const t=pd(x.d);t.setDate(t.getDate()-t.getDay());key=ymd(t)}const g=G[key]=G[key]||{plan:0,sur:0,ent:0,n:0};g.plan+=x.plan;g.sur+=x.sur;g.ent+=x.ent;g.n++});
   const gk=Object.keys(G).sort(),mxG=Math.max(1,...gk.map(x=>G[x].plan));
-  h+=`<section class="panel"><h2>${grp?'Semana por semana':'Día por día'}<span class="sp"></span><span class="lh">barra = planeado · número = surtido</span></h2><div class="adv soft">${gk.map(x=>`<div class="lab">${grp?'Sem. '+esc(fecha(x).replace(/^\S+\s/,'')):esc(fecha(x))}</div><div class="track" style="--c:var(--s1)"><i style="width:${(G[x].plan/mxG*100).toFixed(1)}%"></i><em><span>${mx(G[x].plan)}</span><span>${mx(G[x].sur)} surtido</span></em></div>`).join('')}</div></section></div>`;
+  h+=`<section class="panel"><h2>${grp?'Semana por semana':'Día por día'}<span class="sp"></span><span class="lh">barra = planeado · S = surtido · E = entregado</span></h2><div class="adv soft">${gk.map(x=>`<div class="lab">${grp?'Sem. '+esc(fecha(x).replace(/^\S+\s/,'')):esc(fecha(x))}</div><div class="track" style="--c:var(--s1)"><i style="width:${(G[x].plan/mxG*100).toFixed(1)}%"></i><em><span>${mx(G[x].plan)}</span><span>S ${mx(G[x].sur)} · E ${mx(G[x].ent)}</span></em></div>`).join('')}</div></section></div>`;
   const srt={dia:(a,b)=>b.pd-a.pd,imp:(a,b)=>b.imp-a.imp,err:(a,b)=>b.et-a.et||b.err-a.err,tiempo:(a,b)=>(b.pm||0)-(a.pm||0)};
   const B=o.L.B.slice().sort(srt[IND.sort]||srt.dia);
   const pc=(x,base,inv)=>{if(!base||x==null)return '<span class="mut">–</span>';const p=Math.round(x/base*100),bad=inv?p>=125:p<80,wr=inv?p>=110:p<95;return `<span class="num ${bad?'bad':wr?'warn':''}">${p}%</span>`};
@@ -975,9 +976,9 @@ function vInd(){
   </tbody></table></div>`:'<div class="empty">Sin registros de asistencia en este periodo.</div>'}</section>`;
   return h}
 function copyInd(){const days=rango(),o=calc(days),S=(L,f)=>L.reduce((a,x)=>a+f(x),0);if(!o.dias.length){toast('No hay datos que copiar');return}
-  const plan=S(o.dias,x=>x.plan),sur=S(o.dias,x=>x.sur),strip=s=>s.replace(/<\/?b>/g,'*').replace(/<[^>]+>/g,'').replace(/&amp;/g,'&').replace(/&lt;/g,'<').replace(/&gt;/g,'>').replace(/&quot;/g,'"').replace(/&#39;/g,"'");
+  const plan=S(o.dias,x=>x.plan),sur=S(o.dias,x=>x.sur),ent=S(o.dias,x=>x.ent),nr=S(o.dias,x=>x.rutas),entN=S(o.dias,x=>x.entN),strip=s=>s.replace(/<\/?b>/g,'*').replace(/<[^>]+>/g,'').replace(/&amp;/g,'&').replace(/&lt;/g,'<').replace(/&gt;/g,'>').replace(/&quot;/g,'"').replace(/&#39;/g,"'");
   const B=o.L.B.slice().sort((a,b)=>b.imp-a.imp).slice(0,3);
-  const t=[`*Torre de Control · ${fecha(days[0])} – ${fecha(days[days.length-1])}*`,`Planeado: ${mx(plan)} (${o.dias.length} días)`,`Surtido: ${mx(sur)} · ${o.tk.n} tickets · ${o.tk.err} errores`,`Rutas cargadas: ${o.cg.n} · carga promedio ${fmin(o.avg.cg)}`,
+  const t=[`*Torre de Control · ${fecha(days[0])} – ${fecha(days[days.length-1])}*`,`Planeado: ${mx(plan)} · ${nr} rutas (${o.dias.length} días)`,`Surtido: ${mx(sur)} · ${o.tk.n} tickets · ${o.tk.err} errores`,`Entregado: ${mx(ent)} · ${entN} rutas`,`Rutas cargadas: ${o.cg.n} · carga promedio ${fmin(o.avg.cg)}`,
     B.length?'\n*Top surtido*\n'+B.map((x,i)=>`${i+1}. ${x.nom} · ${mx(x.imp)}`).join('\n'):'',
     indAlerts(o).length?'\n*Para revisar*\n'+indAlerts(o).map(x=>'• '+strip(x)).join('\n'):''].filter(Boolean).join('\n');
   try{navigator.clipboard.writeText(t).then(()=>toast('Resumen copiado'),()=>toast('Tu navegador no dejó copiar'))}catch(_){toast('Tu navegador no dejó copiar')}}
@@ -1377,7 +1378,7 @@ $('#views').addEventListener('click',e=>{
   const pp=t.closest('[data-pp]');if(pp){asisSheet(pp.dataset.pp);return}
   if(t.closest('#allPres')){C.personal.filter(p=>p.activo!==false&&estado(p.id)==='Sin confirmar').forEach(p=>setAsis(p.id,'Presente'));render();toast('Lista pasada: todos presentes');return}
   const ip=t.closest('[data-ip]');if(ip){IND.p=ip.dataset.ip;render();return}
-  if(t.closest('#indUp')){IND.cache={};IND.key='';IND.shown='';if(TOK)GS('api_hist',TOK).then(h=>{if(h&&h.auth!==false){HIST_C=h;render()}}).catch(()=>{});render();return}
+  if(t.closest('#indUp')){IND.cache={};IND.key='';IND.shown='';IND.fail=0;render();return}
   if(t.closest('#indCopy')){copyInd();return}
   const is=t.closest('[data-is]');if(is){IND.sort=is.dataset.is;render();return}
   const go=t.closest('[data-go]');if(go){VIEW=go.dataset.go;render();return}
@@ -1445,7 +1446,7 @@ function subDay(){
 }
 
 /* ---------- Google Apps Script: sesión, usuarios y datos ---------- */
-const VER='3.1.2';
+const VER='3.2';
 const CRED=`<div class="cred">Desarrollado por Enrique Díaz Lerma · v${VER}<span class="sop">soporte · J. Madera</span></div>`;
 const ROLN={admin:'Administrador',jefe:'Jefe de almacén',captura:'Capturista',surtidor:'Surtidor A',recepcion:'Recepción',consulta:'Consulta',tv:'Pantalla TV'};
 const LOGO=$('.logo').src,L$=$('#login');
