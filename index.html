@@ -326,6 +326,14 @@ body.xmas .top{padding-top:22px}
 .colaB{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(64px + env(safe-area-inset-bottom,0px));z-index:40;background:#1d1f23;color:#fff;padding:7px 14px;border-radius:99px;font:600 13px/1.2 system-ui;box-shadow:0 4px 14px rgba(0,0,0,.25)}
 body{padding-top:env(safe-area-inset-top)}
 @media print{.colaB{display:none!important}}
+
+.flota .flh{display:flex;gap:10px;align-items:baseline;flex-wrap:wrap}.flota .flh h2{margin:0}
+.flota .flk{display:flex;gap:16px;flex-wrap:wrap;margin:8px 0;font-size:14px}.flota .flk b{font-family:var(--f-num)}
+.flota .flc{display:flex;flex-wrap:wrap;gap:6px}
+.fu{display:inline-flex;flex-direction:column;align-items:center;min-width:46px;padding:3px 6px;border-radius:8px;border:1.5px solid;font:700 15px/1.1 var(--f-num)}
+.fu small{font:600 11px var(--f-ui);opacity:.85}
+.fu-ok{border-color:#1a8a3a;background:#e8f6ec;color:#11602a}.fu-ruta{border-color:#2f6fd6;background:#eaf1fd;color:#1d4fa3}
+.fu-taller{border-color:#d98a00;background:#fff4df;color:#8a5600}.fu-baja{border-color:#b3121a;background:#fde8e8;color:#8c0f15}.fu-baja b{text-decoration:line-through}
 </style>
 </head>
 <body>
@@ -608,6 +616,7 @@ function vOp(tv){
   if(pzL.length)h+=`<div class="alert"><b>Tickets en pausa (${pzL.length})</b>${pzL.map(x=>`<button class="dchip ${x.m>=PZ_MIN*2?'bad':'warn'}" data-qt="${esc(x.r.id)}" data-b="${x.b.k}">${esc(x.r.nombre)} · ${esc(x.b.n)} · ${esc(corto(pName(x.t.sid,x.t.sn)).split(' ')[0])}${x.t.pz.mot?' ('+esc(x.t.pz.mot)+')':''} · <span class="num">${fmin(x.m)}</span></button>`).join('')}</div>`}
   h+=`<section class="panel"><div class="adv"><div class="plan"><span class="lab">Planeado del día</span><b class="num">${mx(plan)}</b><span class="mut">${rs.length} ruta${rs.length===1?'':'s'} · ${rs.reduce((a,r)=>a+act(r).length,0)} tickets</span><span class="sp"></span><button class="pri w" id="addR">＋ Ruta del día</button></div>
     ${bar('Surtido',sur,'--s1')}${bar('Cargado',car,'--s4')}${bar('Salió a ruta',des,'--s5')}</div></section>`;
+  h+=flotaPanel();
   h+=`<div class="bscroll"><div class="board">${ST.map((s,i)=>{const L=rs.filter(r=>stage(r)===i);return `<div class="col${L.length?'':' vacia'}"><div class="colh" style="--c:var(${SC[i]})"><span>${s}<small>${mx(sum[i])}</small></span><em>${L.length}</em></div><div class="colb">${L.map(card).join('')||'<div class="empty">Sin rutas</div>'}</div></div>`}).join('')}</div></div>`;
   if(tv){h+=`<div class="grid3">${pRank(true)}${pCarga(true)}${pRecMini()}</div>`;return h}
   h+=`<div class="grid2">${pPers()}<div class="stack">${pTimes(rs)}${pMuertos(rs)}${pEnt(rs)}</div></div>${pLog(rs)}`;
@@ -1110,6 +1119,37 @@ function rutaGuardar(r,n){n.me=true;const base=r._dia||DAY,dd=ts=>ts?ymd(new Dat
 function prepR(L){const m=new Map();L.forEach(r=>{if(r.mov&&!r._dia){r._movTo=r.mov;const dd=ts=>ts?ymd(new Date(ts)):'';if(r.ent&&dd(r.ent)>DAY)delete r.ent;if(r.sal&&dd(r.sal)>DAY)delete r.sal}const k=r.id,o=m.get(k);if(!o||(o._dia&&!r._dia))m.set(k,r)});
   return [...m.values()].filter(r=>!(r._dia&&r.mov)).map(r=>{r.me=true;return r})}
 /* ===== fin v2.9 ===== */
+/* ===== v3.1: flotilla (capacidad y disponibilidad de unidades) ===== */
+let FLOTA=null,FLOTA_T=0;
+try{FLOTA=JSON.parse(localStorage.getItem('tc_flota')||'null')}catch(_){}
+function cargaFlota(f){if(!TOK||!YO)return;if(!f&&Date.now()-FLOTA_T<240000)return;FLOTA_T=Date.now();
+  GS('api_flota',TOK).then(r=>{if(r&&r.ok){FLOTA=r;try{localStorage.setItem('tc_flota',JSON.stringify(r))}catch(_){}render()}}).catch(()=>{})}
+setTimeout(()=>cargaFlota(true),4000);setInterval(()=>cargaFlota(),60000);
+const uNum=u=>{const m=String(u&&u.nombre||'').match(/unidad\s*0*(\d+)/i);return m?m[1]:''};
+const capT=u=>{const m=String(u&&u.cap||'').replace(',','.').match(/\d+(\.\d+)?/);return m?+m[0]:0};
+const tFmt=t=>String(Math.round(t*10)/10);
+const UE_ORD={ok:0,ruta:1,taller:2,baja:3},UE_IC={ok:'✅',ruta:'🚚',taller:'🔧',baja:'⛔'};
+function uEstado(u,rid){
+  const f=FLOTA&&FLOTA.units?FLOTA.units.find(x=>x.num&&x.num===uNum(u)):null;
+  if(f&&f.taller)return {k:'taller',txt:'en taller'+(f.taller.donde?' ('+f.taller.donde+')':'')};
+  if(f&&f.activa===false)return {k:'baja',txt:'fuera de servicio'};
+  const o=R.find(x=>x.uid===u.id&&x.id!==rid&&stage(x)<6&&!x._movTo);
+  if(o)return {k:'ruta',txt:(o.sal?'en ruta':'asignada')+' · '+o.nombre};
+  return {k:'ok',txt:'disponible'}}
+function uOptsDe(r){
+  const L=C.unidades.filter(u=>u.activo!==false||u.id===r.uid).map(u=>({u,e:uEstado(u,r.id)}));
+  L.sort((a,b)=>(UE_ORD[a.e.k]-UE_ORD[b.e.k])||String(a.u.nombre).localeCompare(String(b.u.nombre),'es',{numeric:true}));
+  return L.map(({u,e})=>`<option value="${esc(u.id)}"${u.id===r.uid?' selected':''}>${UE_IC[e.k]} ${esc(u.nombre)}${u.cap?' · '+esc(u.cap):''} — ${esc(e.txt)}</option>`).join('')}
+function flotaPanel(){
+  const L=C.unidades.filter(u=>u.activo!==false);if(!L.length)return '';
+  const E=L.map(u=>({u,e:uEstado(u,null),t:capT(u)})).sort((a,b)=>(UE_ORD[a.e.k]-UE_ORD[b.e.k])||((+uNum(a.u)||999)-(+uNum(b.u)||999)));
+  const n=k=>E.filter(x=>x.e.k===k),disp=n('ok'),tons=disp.reduce((a,x)=>a+x.t,0);
+  const fecha=FLOTA?'Taller y bajas según la app de flotilla · '+new Date(FLOTA.ts).toLocaleTimeString('es-MX',{hour:'2-digit',minute:'2-digit'}):'Sin datos de la app de flotilla todavía';
+  return `<section class="panel flota"><div class="flh"><h2>Flotilla de reparto</h2><span class="mut">${esc(fecha)}</span></div>
+  <div class="flk"><span>✅ <b>${disp.length}</b> disponibles · <b>${tFmt(tons)} t</b> de capacidad</span><span>🚚 <b>${n('ruta').length}</b> asignadas o en ruta</span><span>🔧 <b>${n('taller').length}</b> en taller</span><span>⛔ <b>${n('baja').length}</b> fuera de servicio</span></div>
+  <div class="flc">${E.map(x=>`<span class="fu fu-${x.e.k}" title="${esc(x.u.nombre+(x.u.placas?' · '+x.u.placas:'')+(x.u.cap?' · '+x.u.cap:'')+' · '+x.e.txt)}"><b>${esc(uNum(x.u)||x.u.nombre)}</b><small>${x.t?tFmt(x.t)+' t':'— t'}</small></span>`).join('')}</div></section>`}
+/* ===== fin v3.1 ===== */
+
 
 
 
@@ -1181,6 +1221,7 @@ function routeForm(r){
   <div class="fg">
     <label>Ruta<select id="rf_ruta">${isNew?'<option value="">— Elige la ruta —</option>':''}${opt(rutas,r.rid)}${isNew?'':(!rutas.some(x=>x.id===r.rid)?`<option value="${esc(r.rid||'')}" selected>${esc(r.nombre)}</option>`:'')}<option value="__new">＋ Ruta nueva…</option></select><input id="rf_new" placeholder="Nombre de la ruta nueva" autocomplete="off" hidden></label>
     <label><span id="rf_impl">Importe total de la ruta ($)</span><input id="rf_imp" type="number" inputmode="decimal" min="0" step="1" value="${r.imp!=null?esc(r.imp):''}" placeholder="Ej. 60000"></label>
+    <label>Unidad que va a la ruta<select id="rf_u"><option value="">— Elige la unidad —</option>${uOptsDe(r)}</select></label>
     <label>Prioridad <span style="text-transform:none;letter-spacing:0">(1 = va primero)</span><input id="rf_pri" type="number" inputmode="numeric" min="1" max="99" step="1" value="${r.pri?esc(r.pri):''}" placeholder="Sin prioridad"></label>
     <label>Tipo<input id="rf_tipo" value="${esc(r.tipo||'')}" readonly tabindex="-1" style="opacity:.8"></label>
     <label>Tiempo de entrega<span class="chk"><input type="checkbox" id="rf_me" checked disabled> Se mide la entrega (todas las rutas)</span></label>
@@ -1199,8 +1240,7 @@ function routeForm(r){
     <label>Fin de carga${tIn('rf_cf',c.fin)}</label>
     <label>Errores de carga<div class="stp" style="align-self:flex-start"><button type="button" id="rf_ce_m" aria-label="Menos errores">−</button><b id="rf_ce">${+c.err||0}</b><button type="button" id="rf_ce_p" aria-label="Más errores">+</button></div></label></div></div>
   <div class="sec"><h4>3 · Salida a ruta</h4>
-  <div class="fg"><label>Unidad<select id="rf_u"><option value="">— Elige la unidad —</option>${uOpts}</select></label>
-    <label>Chofer repartidor<select id="rf_c">${pplOpt(r.cid,F_CHO)}</select></label>
+  <div class="fg"><label>Chofer repartidor<select id="rf_c">${pplOpt(r.cid,F_CHO)}</select></label>
     <label>Ayudante<select id="rf_a">${pplOpt(r.aid,'Ayudante')}</select></label>
     <label>Hora de salida${tIn('rf_sal',r.sal)}</label></div></div>
   <div class="sec" id="rf_entsec"><h4>4 · Entrega</h4>
@@ -1252,6 +1292,7 @@ function routeForm(r){
       o.tk={TR:t};o.tras=true}else o.tras=false;
     if(!o.tras&&bad){toast(bad);return null}
     if(!Object.values(o.tk).some(t=>t.on)){toast('Deja al menos un ticket');return null}
+    o.uid=$('#rf_u').value;o.un=uName(o.uid);if(!isNew&&o.uid!==(r.uid||''))ch.push('Unidad: '+(o.un||'sin unidad'));
     if(isNew)return {o,ch};
     const ceq=TEAM.sel.slice(),cc=TEAM.resp||ceq[0]||'',cv=$('#rf_cv').value;
     const cg={cid:cc,cn:pName(cc),eq:ceq,en:ceq.map(i=>pName(i)),vid:cv,vn:pName(cv),ini:tK(c.ini,$('#rf_ci').value),fin:tK(c.fin,$('#rf_cf').value),err:+$('#rf_ce').textContent||0};
@@ -1263,7 +1304,7 @@ function routeForm(r){
     if(cg.ini&&uf&&cg.ini<uf){toast('La carga no puede empezar antes de que termine el surtido ('+hm(uf)+')');return null}
     if(cg.ini&&!cg.fin){const oc0=c||{},nv=!oc0.ini?ceq:ceq.filter(i=>!(oc0.eq||[]).includes(i)),w=v24choque(nv,r.id,'carga');if(w){toast(w);return null}}
     o.carga=cg;{const oc1=c||{},nm1=o.nombre||r.nombre,eq1=ceq.slice();if(cg.ini&&!oc1.ini&&!cg.fin)POSTSAVE=()=>autoPausa(eq1,nm1);else if(cg.fin&&!oc1.fin)POSTSAVE=()=>resumePrompt(eq1,nm1)}
-    o.uid=$('#rf_u').value;o.un=uName(o.uid);o.cid=$('#rf_c').value;o.cn=pName(o.cid);o.aid=$('#rf_a').value;o.an=pName(o.aid);
+    o.cid=$('#rf_c').value;o.cn=pName(o.cid);o.aid=$('#rf_a').value;o.an=pName(o.aid);
     o.sal=tK(r.sal,$('#rf_sal').value);o.ent=tK(r.ent,$('#rf_ent').value);
     {const fut=[['inicio de carga',cg.ini],['fin de carga',cg.fin],['salida',o.sal],['entrega',o.ent]].concat(Object.keys(o.tk||{}).flatMap(k=>[['inicio del ticket '+k,o.tk[k]&&o.tk[k].ini],['fin del ticket '+k,o.tk[k]&&o.tk[k].fin]])).find(x=>enFuturo(x[1]));
      if(fut){toast('La hora de '+fut[0]+' ('+hm(fut[1])+' del '+fLarga(ymd(new Date(fut[1])))+') todavía no pasa. Si fue otro día, elige la fecha correcta.');return null}}
@@ -1404,7 +1445,7 @@ function subDay(){
 }
 
 /* ---------- Google Apps Script: sesión, usuarios y datos ---------- */
-const VER='3.0';
+const VER='3.1';
 const CRED=`<div class="cred">Desarrollado por Enrique Díaz Lerma · v${VER}<span class="sop">soporte · J. Madera</span></div>`;
 const ROLN={admin:'Administrador',jefe:'Jefe de almacén',captura:'Capturista',surtidor:'Surtidor A',recepcion:'Recepción',consulta:'Consulta',tv:'Pantalla TV'};
 const LOGO=$('.logo').src,L$=$('#login');
