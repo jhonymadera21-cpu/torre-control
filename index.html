@@ -1336,6 +1336,11 @@ function routeForm(r){
 }
 
 /* recepción: alta y edición */
+/* v3.2.1: en recepción solo salen los recepcionistas (función «Recepción» en Personal, más Nicolás González, que también carga) */
+const RECEP_EXTRA=['p19'];
+function recOpt(sel){const L=C.personal.filter(p=>(p.activo!==false&&(p.fn==='Recepción'||RECEP_EXTRA.includes(p.id)))||p.id===sel).slice().sort(byName);
+  if(!L.length)return pplOpt(sel,'Recepción');
+  return '<option value="">— Sin asignar —</option>'+L.map(p=>`<option value="${esc(p.id)}" ${p.id===sel?'selected':''}>${esc(p.nombre)}${estado(p.id)!=='Presente'?' · '+estado(p.id).toLowerCase():''}</option>`).join('')}
 function recForm(x){
   const isNew=!x;x=x||{lleg:Date.now(),inc:[]};
   const provs=C.proveedores.filter(p=>p.activo!==false).sort(byName);
@@ -1345,7 +1350,7 @@ function recForm(x){
   <label>Importe ($)<input id="xf_i" type="number" inputmode="decimal" min="0" step="1" value="${x.imp!=null?esc(x.imp):''}"></label>
   <label>Hora de llegada<div class="row" style="gap:4px;flex-wrap:nowrap"><input id="xf_l" type="time" value="${hm(x.lleg)}"><button data-now="xf_l">Ahora</button></div></label>
   <label>Hora de salida<div class="row" style="gap:4px;flex-wrap:nowrap"><input id="xf_s" type="time" value="${hm(x.sal)}"><button data-now="xf_s">Ahora</button></div></label>
-  <label class="full">Quién recibió<select id="xf_r">${pplOpt(x.rid,'Recepción')}</select></label>
+  <label class="full">Quién recibió<select id="xf_r">${recOpt(x.rid)}</select></label>
   <div class="full lbl" style="grid-column:1/-1">Incidencias<div class="row">${INC.map(i=>`<label class="chk"><input type="checkbox" value="${esc(i)}" ${(x.inc||[]).includes(i)?'checked':''}> ${esc(i)}</label>`).join('')}</div></div>
   <label class="full">Nota<input id="xf_n" value="${esc(x.nota||'')}" autocomplete="off" placeholder="Opcional"></label></div>
   <div class="row end">${isNew?'':'<button id="xDel" class="ghost" style="color:var(--bad)">'+(esAprob()?'Eliminar':'Solicitar eliminación')+'</button><span class="sp"></span>'}<button id="xX">Cancelar</button><button id="xOk" class="pri">Guardar</button></div>`);
@@ -1446,7 +1451,7 @@ function subDay(){
 }
 
 /* ---------- Google Apps Script: sesión, usuarios y datos ---------- */
-const VER='3.2';
+const VER='3.2.1';
 const CRED=`<div class="cred">Desarrollado por Enrique Díaz Lerma · v${VER}<span class="sop">soporte · J. Madera</span></div>`;
 const ROLN={admin:'Administrador',jefe:'Jefe de almacén',captura:'Capturista',surtidor:'Surtidor A',recepcion:'Recepción',consulta:'Consulta',tv:'Pantalla TV'};
 const LOGO=$('.logo').src,L$=$('#login');
