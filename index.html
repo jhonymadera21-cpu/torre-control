@@ -334,6 +334,7 @@ body{padding-top:env(safe-area-inset-top)}
 .fu small{font:600 11px var(--f-ui);opacity:.85}
 .fu-ok{border-color:#1a8a3a;background:#e8f6ec;color:#11602a}.fu-ruta{border-color:#2f6fd6;background:#eaf1fd;color:#1d4fa3}
 .fu-taller{border-color:#d98a00;background:#fff4df;color:#8a5600}.fu-baja{border-color:#b3121a;background:#fde8e8;color:#8c0f15}.fu-baja b{text-decoration:line-through}
+.cmp td{vertical-align:top}.cmp td b.num{display:block}.dl{display:block;font-style:normal;font-size:11px;font-weight:600;color:var(--mut);white-space:nowrap}.dl.ok{color:var(--ok)}.dl.bad{color:var(--bad)}
 </style>
 </head>
 <body>
@@ -431,8 +432,11 @@ const turnoDe=id=>((AJ.turnos||{})[id])||DEF_TURNO[id]||'A';
 const minDia=t=>{const d=new Date(t);return d.getHours()*60+d.getMinutes()};
 const enDia=(f,m)=>{const[y,mo,d]=f.split('-').map(Number);return new Date(y,mo-1,d,Math.floor(m/60),m%60).getTime()};
 /* pausas del desayuno general (turno A): las registradas en la app; si no se registró, se supone 9:00–10:00 */
-function pausasDia(f){const L=f===DAY?PAUS.filter(p=>p.turno==='A'&&p.ini&&(!p.fin||p.fin-p.ini>=3*6e4)):[];
+let PAUSA_REAL=false;
+function indPaus(f){try{return (IND.paus&&IND.paus[f])||[]}catch(_){return []}}
+function pausasDia(f){const L=f===DAY?PAUS.filter(p=>p.turno==='A'&&p.ini&&(!p.fin||p.fin-p.ini>=3*6e4)):indPaus(f).filter(p=>p.turno==='A'&&p.ini&&p.fin&&p.fin-p.ini>=3*6e4);
   if(L.length)return L.map(p=>[p.ini,p.fin||(f===TODAY?Math.max(Date.now(),p.ini):p.ini+36e5)]);
+  if(PAUSA_REAL)return [];  /* v3.3: en indicadores solo se descuentan las pausas que sí se registraron */
   return [[enDia(f,9*60),enDia(f,10*60)]]}
 /* minutos efectivos entre a y b: sin domingos, sin fuera de horario; la pausa del desayuno va aparte (justificada) */
 function effMin(a,b){if(!a||!b||b<=a)return {real:0,just:0};let real=0,just=0;const d=new Date(a);d.setHours(0,0,0,0);
@@ -862,7 +866,8 @@ function cgSheet(rid){const r=R.find(x=>x.id===rid);if(!r)return;const c=Object.
 }
 
 /* ----- Indicadores (solo administradores) ----- */
-const IND={p:'sem',from:'',to:'',cache:{},busy:false,sort:'dia',key:'',prog:0,fail:0,shown:''};
+const IND={p:'sem',from:'',to:'',cache:{},paus:{},busy:false,sort:'dia',key:'',prog:0,fail:0,shown:'',at:0};
+const IND_DESDE='2026-11-01';
 const DOW=['Domingo','Lunes','Martes','Miércoles','Jueves','Viernes','Sábado'];
 function rango(){const t=pd(TODAY);let a,b;
   if(IND.p==='sem'){a=new Date(t);a.setDate(t.getDate()-t.getDay());b=t}
@@ -873,18 +878,22 @@ function rango(){const t=pd(TODAY);let a,b;
   else{a=pd(IND.from||TODAY);b=pd(IND.to||TODAY);if(a>b){const z=a;a=b;b=z}}
   const L=[];for(let d=new Date(a);d<=b&&L.length<186;d.setDate(d.getDate()+1))L.push(ymd(d));return L}
 const isLive=d=>d===TODAY&&DAY===TODAY;
-async function loadInd(){if(IND.busy)return;const days=rango(),key=days[0]+'|'+days[days.length-1];IND.key=key;IND.busy=true;IND.prog=35;IND.fail=0;
+async function loadInd(){if(IND.busy)return;const hoy=ymd(new Date());IND.key=hoy;IND.busy=true;IND.prog=35;IND.fail=0;
   if(VIEW==='ind'&&!M.classList.contains('on'))render();
-  try{const r=await GS('api_ind',TOK,days[0],days[days.length-1]);
+  try{const r=await GS('api_ind',TOK,IND_DESDE,hoy);
     if(!r||r.auth===false||!r.ok)throw new Error((r&&r.err)||'sin datos');
-    const C2={};days.forEach(d=>{const D=(r.dias||{})[d]||{};
-      /* una ruta que pasó a otro día (mov) cuenta en el día que salió o se entregó: ahí está su copia */
-      C2[d]={R:(D.rutas||[]).map(x=>norm(x)).filter(x=>!x.mov),A:D.asis||{},X:D.recepcion||[]}});
-    IND.cache=C2}
+    const C2={},P2={};Object.keys(r.dias||{}).forEach(d=>{const D=r.dias[d]||{};
+      /* una ruta que pasó a otro día (mov) cuenta en el día que salió o se entregó */
+      C2[d]={R:(D.rutas||[]).map(x=>norm(x)).filter(x=>!x.mov),A:D.asis||{},X:D.recepcion||[]};P2[d]=D.pausas||[]});
+    IND.cache=C2;IND.paus=P2;IND.at=Date.now()}
   catch(_){IND.fail=1}
-  IND.busy=false;IND.prog=100;IND.shown=key;if(!M.classList.contains('on'))render()}
-function calc(days){
-  const o={dias:[],B:{},A:{},Rp:{},P:{},rec:{n:0,imp:0,dur:[],inc:0},tk:{n:0,min:[],err:0},cg:{n:0,min:[],err:0},mu:{s:[],c:[],x:[]},ent:[]};
+  IND.busy=false;IND.prog=100;IND.shown=hoy;if(!M.classList.contains('on'))render()}
+/* v3.3: reglas de tiempos confiables */
+const tkDud=(t,m)=>{const h=new Date(t.ini).getHours();return !(m>0)||m>300||h<5||h>=20};
+const LIM={cg:240,mu:600,via:16*60};
+function calc(days){PAUSA_REAL=true;try{return calc0(days)}finally{PAUSA_REAL=false}}
+function calc0(days){
+  const o={dias:[],B:{},A:{},Rp:{},P:{},rec:{n:0,imp:0,dur:[],inc:0},tk:{n:0,min:[],err:0,dud:0},cg:{n:0,min:[],err:0,dud:0},mu:{s:[],c:[],x:[]},ent:[],entDud:0,dudL:[]};
   const nm=(id,fb)=>pName(id,fb)||fb||'—';
   const dur=(a,b,L)=>{if(a&&b&&b>a){const m=typeof effMin==='function'?effMin(a,b).real:(b-a)/6e4;if(m<16*60){L&&L.push(m);return m}}return null};
   days.forEach(d=>{const D=IND.cache[d];if(!D)return;const rs=D.R||[];
@@ -892,17 +901,19 @@ function calc(days){
     rs.forEach(r=>{const sh=share(r);row.plan+=(+r.imp||0);
       act(r).forEach(b=>{const t=r.tk[b.k];row.tks++;const e=+t.err||0;row.err+=e;o.tk.err+=e;
         if(t.fin){row.sur+=sh;o.tk.n++}
-        const ps=tkReparto(t).filter(q=>q.sid);if(t.fin&&t.ini){const tm=t.tr&&t.tr.length?tkMin(t):dur(t.ini,t.fin);if(tm!=null)o.tk.min.push(tm)}
+        const ps=tkReparto(t).filter(q=>q.sid);let okT=false;if(t.fin&&t.ini){let tm=t.tr&&t.tr.length?tkMin(t):(t.fin>t.ini?effMin(t.ini,t.fin).real:null);
+          if(tm!=null&&!(tm>0)&&t.fin>t.ini)tm=(t.fin-t.ini)/6e4;  /* todo cayó en una pausa: se toma el reloj */
+          if(tm!=null){if(tkDud(t,tm)){o.tk.dud++;o.dudL.push({d,ruta:r.nombre||'',bod:b.n||b.k,sn:t.sn||'',ini:t.ini,fin:t.fin})}else{o.tk.min.push(tm);okT=true}}}
         ps.forEach(q=>{const x=o.B[q.sid]=o.B[q.sid]||{id:q.sid,nom:nm(q.sid,q.sn),dias:new Set(),tk:0,imp:0,min:[],err:0};
-          x.dias.add(d);x.err+=q.err;if(t.fin){x.tk++;x.imp+=sh*q.p;if(q.min!=null)x.min.push(q.min)}})});
+          x.dias.add(d);x.err+=q.err;if(t.fin){x.tk++;x.imp+=sh*q.p;if(q.min!=null&&okT)x.min.push(q.min)}})});
       const c=r.carga||{};
       if(c.cid&&c.fin){const x=o.A[c.cid]=o.A[c.cid]||{id:c.cid,nom:nm(c.cid,c.cn),dias:new Set(),n:0,imp:0,min:[],err:0,apoyo:0};
-        x.dias.add(d);x.n++;x.imp+=(+r.imp||0);x.err+=(+c.err||0);o.cg.n++;o.cg.err+=(+c.err||0);const m=dur(c.ini,c.fin,x.min);if(m!=null)o.cg.min.push(m);
+        x.dias.add(d);x.n++;x.imp+=(+r.imp||0);x.err+=(+c.err||0);o.cg.n++;o.cg.err+=(+c.err||0);let m=c.ini&&c.fin>c.ini?effMin(c.ini,c.fin).real:null;if(m!=null&&!(m>0))m=(c.fin-c.ini)/6e4;if(m!=null){if(!(m>0)||m>LIM.cg)o.cg.dud++;else{x.min.push(m);o.cg.min.push(m)}}
         eqOf(c).filter(i=>i!==c.cid).forEach(i=>{const y=o.A[i]=o.A[i]||{id:i,nom:nm(i),dias:new Set(),n:0,imp:0,min:[],err:0,apoyo:0};y.apoyo++})}
       if(r.cid&&r.sal){const x=o.Rp[r.cid]=o.Rp[r.cid]||{id:r.cid,nom:nm(r.cid,r.cn),dias:new Set(),n:0,imp:0,min:[],ent:0};
-        x.dias.add(d);x.n++;x.imp+=(+r.imp||0);if(r.ent){x.ent++;const m=dur(r.sal,r.ent,x.min);if(m!=null)o.ent.push(m)}}
+        x.dias.add(d);x.n++;x.imp+=(+r.imp||0);if(r.ent){x.ent++;const m=r.ent>r.sal?(r.ent-r.sal)/6e4:null;if(m!=null){if(m>LIM.via)o.entDud++;else{x.min.push(m);o.ent.push(m)}}}}
       if(r.sal)row.sal+=(+r.imp||0);if(r.ent){row.ent+=(+r.imp||0);row.entN++}
-      dur(r.creado,tFirst(r),o.mu.s);dur(tLast(r),c.ini,o.mu.c);dur(c.fin,r.sal,o.mu.x)});
+      const mu=(p,q,L)=>{if(p&&q&&q>p){const m=effMin(p,q).real;if(m>0&&m<=LIM.mu)L.push(m)}};mu(r.creado,tFirst(r),o.mu.s);mu(tLast(r),c.ini,o.mu.c);mu(c.fin,r.sal,o.mu.x)});
     Object.entries(D.A||{}).forEach(([pid,a])=>{const x=o.P[pid]=o.P[pid]||{id:pid,nom:nm(pid),lista:0,pres:0,st:{},des:[],com:[]};x.lista++;
       const h=(a.h&&a.h.length?a.h:[{e:a.e,at:a.at}]).filter(s=>s&&s.e).slice().sort((p,q)=>(p.at||0)-(q.at||0)),seen=new Set();
       h.forEach((s,i)=>{seen.add(s.e);if(MEAL[s.e]&&s.at){const nx=h[i+1];if(nx&&nx.at>s.at){const m=(nx.at-s.at)/6e4;if(m<6*60)(s.e==='Desayuno'?x.des:x.com).push(m)}}});
@@ -918,6 +929,9 @@ function calc(days){
   o.W=W;o.top=W.slice().sort((a,b)=>b.plan-a.plan)[0]||null;
   return o}
 function indAlerts(o){const a=[],v=o.avg;
+  if(o.tk.dud){const L=o.dudL.slice(0,4).map(x=>`${esc(x.ruta)} · ${esc(x.bod)} (${esc(fecha(x.d))}, ${hm(x.ini)} a ${hm(x.fin)})`).join('; ');
+    a.push(`<b>${o.tk.dud} ticket${o.tk.dud===1?'':'s'} con horas dudosas</b> no cuentan en el tiempo de surtido (empiezan de madrugada o duran más de 5 h): ${L}${o.dudL.length>4?'…':''}. Corrige la hora en la ruta.`)}
+  if(o.entDud)a.push(`<b>${o.entDud} entrega${o.entDud===1?'':'s'} marcada${o.entDud===1?'':'s'} más de 16 h después de la salida</b> no cuenta${o.entDud===1?'':'n'} en el tiempo de viaje: seguramente se marcaron tarde.`);
   if(o.top&&o.W.length>1)a.push(`El día más cargado es el <b>${DOW[o.top.w].toLowerCase()}</b>: ${mx(o.top.plan)} y ${o.top.rutas.toFixed(1)} rutas en promedio.`);
   o.L.B.forEach(x=>{if(x.nd>=2&&v.pd&&x.pd<0.8*v.pd)a.push(`<b>${esc(x.nom)}</b> surte ${mx(x.pd)} por día, ${Math.round((1-x.pd/v.pd)*100)}% menos que el promedio del equipo (${mx(v.pd)}).`);
     if(x.tk>=5&&x.err>=3&&x.et>1.5*v.et)a.push(`<b>${esc(x.nom)}</b> tiene ${x.err} errores de surtido en ${x.tk} tickets (${Math.round(x.et*100)} por cada 100; el equipo ${Math.round(v.et*100)}).`);
@@ -927,21 +941,52 @@ function indAlerts(o){const a=[],v=o.avg;
   o.L.Pp.forEach(x=>{const c=avg(x.com),d=avg(x.des),f=(x.st['Ausente']||0);
     if(x.com.length>=2&&c>MEAL.Comida)a.push(`<b>${esc(x.nom)}</b> tarda ${fmin(c)} en comida en promedio (${x.com.length} veces).`);
     if(x.des.length>=2&&d>MEAL.Desayuno)a.push(`<b>${esc(x.nom)}</b> tarda ${fmin(d)} en desayuno en promedio (${x.des.length} veces).`);
-    if(f>=2&&f>=x.lista*0.08)a.push(`<b>${esc(x.nom)}</b> faltó ${f} de ${x.lista} días.`)});
+    if(f>=2&&f>=x.lista*0.08&&x.nom!=='—')a.push(`<b>${esc(x.nom)}</b> faltó ${f} de ${x.lista} días.`)});
   return a}
+/* v3.3: comparativos */
+function met(o){const S=f=>o.dias.reduce((a,x)=>a+f(x),0),plan=S(x=>x.plan);
+  return {n:o.dias.length,rutas:S(x=>x.rutas),plan,sur:plan?S(x=>x.sur)/plan*100:null,ent:plan?S(x=>x.ent)/plan*100:null,tks:S(x=>x.tks),tk:avg(o.tk.min),err:o.tk.n?o.tk.err/o.tk.n*100:null,cg:avg(o.cg.min),esp:avg(o.mu.c),via:avg(o.ent)}}
+const MT={rutas:{f:v=>String(v),t:'n'},plan:{f:mx,t:'n'},sur:{f:v=>Math.round(v)+'%',t:'p',up:1},ent:{f:v=>Math.round(v)+'%',t:'p',up:1},tks:{f:v=>String(v),t:'n'},
+  tk:{f:fmin,t:'m',up:-1},err:{f:v=>v.toFixed(1),t:'e',up:-1},cg:{f:fmin,t:'m',up:-1},esp:{f:fmin,t:'m',up:-1},via:{f:fmin,t:'m',up:-1}};
+function cmpCell(k,a,b,na,nb){const M=MT[k];if(a==null)return '<td class="r mut">–</td>';let d='';
+  if(b!=null){let txt='',dir=0;
+    if(M.t==='p'){dir=Math.round(a-b);txt=Math.abs(dir)+' pts'}
+    else if(M.t==='m'){dir=Math.round(a-b);txt=fmin(Math.abs(dir))}
+    else if(M.t==='e'){dir=Math.round((a-b)*10);txt=Math.abs(a-b).toFixed(1)}
+    else if(b){const x=na&&nb?a/na:a,y=na&&nb?b/nb:b;dir=Math.round((x-y)/y*100);txt=Math.abs(dir)+'%'}
+    if(dir){const good=M.up?(dir>0)===(M.up>0):null;d=`<i class="dl ${good==null?'':good?'ok':'bad'}">${dir>0?'▲':'▼'} ${txt}</i>`}else d='<i class="dl">= igual</i>'}
+  return `<td class="r"><b class="num">${M.f(a)}</b>${d}</td>`}
+const KC=[['rutas','Rutas'],['plan','Planeado'],['sur','Surtido'],['ent','Entregado'],['tks','Tickets'],['tk','Min. por ticket'],['err','Errores c/100'],['cg','Carga'],['esp','Espera p/ cargar'],['via','Viaje']];
+const sumDia=(f,n)=>{const t=pd(f);t.setDate(t.getDate()+n);return ymd(t)};
+function semanas(){const ds=Object.keys(IND.cache).filter(d=>(IND.cache[d].R||[]).length).sort();if(!ds.length)return [];
+  const W=[];let w=pd(ds[0]);w.setDate(w.getDate()-w.getDay());const hoy=ymd(new Date());
+  while(ymd(w)<=hoy){const ini=ymd(w),days=[...Array(7)].map((_,i)=>sumDia(ini,i));W.push({ini,fin:days[6],cur:days.includes(hoy),m:met(calc(days))});w.setDate(w.getDate()+7)}
+  return W.filter(x=>x.m.n)}
+function vHist(){const W=semanas();if(!W.length)return '';
+  const rows=W.map((x,i)=>{const p=i?W[i-1].m:null;return `<tr><td><b>${esc(fecha(x.ini).replace(/^\S+\s/,''))} – ${esc(fecha(x.fin).replace(/^\S+\s/,''))}</b>${x.cur?'<i class="dl">en curso</i>':''}<i class="dl">${x.m.n} día${x.m.n===1?'':'s'}</i></td>${KC.map(([k])=>cmpCell(k,x.m[k],p?p[k]:null,x.m.n,p?p.n:0)).join('')}</tr>`}).reverse().join('');
+  return `<section class="panel"><h2>Histórico semana por semana<span class="sp"></span><span class="lh">desde que se empezó a medir · flecha = contra la semana anterior (rutas, planeado y tickets por día trabajado) · verde mejoró, rojo empeoró</span></h2>
+  <div class="tw"><table class="cmp"><thead><tr><th>Semana</th>${KC.map(([,l])=>`<th class="r">${l}</th>`).join('')}</tr></thead><tbody>${rows}</tbody></table></div></section>`}
+function vCmpDia(days){const L=days.filter(d=>(IND.cache[d]&&(IND.cache[d].R||[]).length)).slice(-31).reverse();if(!L.length)return '';
+  const rows=L.map(d=>{const a=met(calc([d])),b0=sumDia(d,-7),b=(IND.cache[b0]&&(IND.cache[b0].R||[]).length)?met(calc([b0])):null;
+    return `<tr><td><b>${esc(fecha(d))}</b><i class="dl">${b?'contra el '+esc(fecha(b0)):'sin datos el '+esc(fecha(b0))}</i></td>${KC.map(([k])=>cmpCell(k,a[k],b?b[k]:null)).join('')}</tr>`}).join('');
+  return `<section class="panel"><h2>Cada día contra el mismo día de la semana pasada<span class="sp"></span><span class="lh">lunes contra lunes, martes contra martes…</span></h2>
+  <div class="tw"><table class="cmp"><thead><tr><th>Día</th>${KC.map(([,l])=>`<th class="r">${l}</th>`).join('')}</tr></thead><tbody>${rows}</tbody></table></div></section>`}
 function vInd(){
-  const days=rango(),k=days[0]+'|'+days[days.length-1];
-  if(!IND.busy&&IND.key!==k)setTimeout(loadInd,0);
+  const days=rango(),k=ymd(new Date());
+  if(!IND.busy&&!IND.fail&&(IND.key!==k||Date.now()-(IND.at||0)>5*6e4))setTimeout(loadInd,0);
   const per=[['sem','Esta semana'],['semp','Semana pasada'],['mes','Este mes'],['mesp','Mes pasado'],['90','Últimos 90 días'],['rg','Rango']];
   let h=`<section class="panel"><div class="row"><div class="filters" style="margin:0">${per.map(([v,l])=>`<button data-ip="${v}" class="${IND.p===v?'on':''}">${l}</button>`).join('')}</div>${IND.p==='rg'?`<input type="date" id="ifr" value="${IND.from||days[0]}" aria-label="Desde"><input type="date" id="ito" value="${IND.to||days[days.length-1]}" aria-label="Hasta">`:''}<span class="sp"></span><span class="mut">${esc(fecha(days[0]))} – ${esc(fecha(days[days.length-1]))}</span><button id="indCopy" class="ghost" title="Copiar resumen para WhatsApp">Copiar resumen</button><button id="indUp" class="ghost">Actualizar</button></div>
-  ${IND.busy||IND.shown!==k?`<div class="track" style="--c:var(--s2);height:8px;margin-top:10px"><i style="width:${Math.max(3,IND.prog)}%"></i></div><p class="mut" style="margin:6px 0 0">Juntando datos de ${days.length} día${days.length===1?'':'s'}…</p>`:''}<p class="lh" style="margin:6px 0 0">Todo sale del historial guardado: rutas, tickets, carga, salida, entrega, asistencia y recepción. Cada ruta cuenta una sola vez, en el día que salió o se entregó.</p>${IND.fail?`<p class="err" style="margin:6px 0 0">No se pudo leer el historial. Revisa la conexión y toca Actualizar.</p>`:''}</section>`;
-  if(IND.shown!==k||IND.busy||IND.fail)return h;
+  ${IND.shown!==k?`<div class="track" style="--c:var(--s2);height:8px;margin-top:10px"><i style="width:${Math.max(3,IND.prog)}%"></i></div><p class="mut" style="margin:6px 0 0">Leyendo el historial…</p>`:''}<p class="lh" style="margin:6px 0 0">Todo sale del historial guardado: rutas, tickets, carga, salida, entrega, asistencia y recepción. Cada ruta cuenta una sola vez, en el día que salió o se entregó. Los tiempos de surtido, carga y espera son minutos de jornada (6:00 a 17:00, sin domingos ni las pausas registradas del equipo); el viaje es de la salida a la entrega en horas de reloj. No cuentan los tickets con horas dudosas (de madrugada o más de 5 h), las cargas de más de 4 h ni las entregas marcadas más de 16 h después de salir.</p>${IND.fail?`<p class="err" style="margin:6px 0 0">No se pudo leer el historial. Revisa la conexión y toca Actualizar.</p>`:''}</section>`;
+  if(IND.shown!==k||IND.fail)return h;
   const o=calc(days),v=o.avg,nd=o.dias.length,S=(L,f)=>L.reduce((a,x)=>a+f(x),0);
   if(!nd)return h+`<div class="panel empty">No hay rutas registradas en este periodo.</div>`;
   const plan=S(o.dias,x=>x.plan),sur=S(o.dias,x=>x.sur),tks=S(o.dias,x=>x.tks),nr=S(o.dias,x=>x.rutas),ent=S(o.dias,x=>x.ent),entN=S(o.dias,x=>x.entN),pc0=x=>plan?Math.round(x/plan*100):0;
   const kp=(l,b,i,c)=>`<div class="kpi" style="--c:var(${c})"><span>${l}</span><b class="num">${b}</b><i>${i}</i></div>`;
+  const dq=(n,t)=>n?' · '+n+' '+t:'';
   h+=`<div class="kpis ik">${kp('Importe planeado',mx(plan),nr+' rutas · '+mx(plan/nd)+' por día · '+nd+' días','--s0')}${kp('Surtido',mx(sur),pc0(sur)+'% de lo planeado · '+o.tk.n+' de '+tks+' tickets','--s1')}${kp('Entregado',mx(ent),pc0(ent)+'% de lo planeado · '+entN+' de '+nr+' rutas','--s5')}${kp('Errores de surtido',o.tk.err,(o.tk.n?(o.tk.err/o.tk.n*100).toFixed(1):'0')+' por cada 100 tickets surtidos','--bad')}
-  ${kp('Rutas cargadas',o.cg.n,'de '+nr+' · '+fmin(v.cg)+' promedio · '+o.cg.err+' errores de carga','--s3')}${kp('Espera para cargar',fmin(avg(o.mu.c)),'cargada sin salir '+fmin(avg(o.mu.x)),'--warn')}${kp('Entrega promedio',fmin(v.ent),o.ent.length+' entregas medidas','--s5')}${kp('Recepción',o.rec.n,mx(o.rec.imp)+' · '+o.rec.inc+' con incidencias','--s4')}</div>`;
+  ${kp('Tiempo de surtido',fmin(v.tk),'por ticket · '+o.tk.min.length+' tickets medidos'+dq(o.tk.dud,'dudosos fuera'),'--s2')}${kp('Carga promedio',fmin(v.cg),o.cg.n+' de '+nr+' rutas cargadas · '+o.cg.err+' errores'+dq(o.cg.dud,'dudosas fuera'),'--s3')}${kp('Espera para cargar',fmin(avg(o.mu.c)),'cargada sin salir '+fmin(avg(o.mu.x)),'--warn')}${kp('Viaje a ruta',fmin(v.ent),'de la salida a la entrega · '+o.ent.length+' medidas'+dq(o.entDud,'marcadas tarde fuera'),'--s5')}</div>
+  <p class="lh" style="margin:-2px 0 10px">Recepción en el periodo: <b>${o.rec.n}</b> proveedores · ${mx(o.rec.imp)} · ${o.rec.inc} con incidencias${o.rec.dur.length?' · '+fmin(avg(o.rec.dur))+' promedio en el CEDIS':''}.</p>`;
+  h+=vHist()+vCmpDia(days);
   const al=indAlerts(o);
   h+=`<section class="panel"><h2>Para revisar</h2>${al.length?`<ul class="alist">${al.map(x=>`<li>${x}</li>`).join('')}</ul>`:'<div class="empty">Nada fuera de lo normal en este periodo.</div>'}</section>`;
   const mxW=Math.max(1,...o.W.map(x=>x.plan));
@@ -1383,7 +1428,7 @@ $('#views').addEventListener('click',e=>{
   const pp=t.closest('[data-pp]');if(pp){asisSheet(pp.dataset.pp);return}
   if(t.closest('#allPres')){C.personal.filter(p=>p.activo!==false&&estado(p.id)==='Sin confirmar').forEach(p=>setAsis(p.id,'Presente'));render();toast('Lista pasada: todos presentes');return}
   const ip=t.closest('[data-ip]');if(ip){IND.p=ip.dataset.ip;render();return}
-  if(t.closest('#indUp')){IND.cache={};IND.key='';IND.shown='';IND.fail=0;render();return}
+  if(t.closest('#indUp')){IND.key='';IND.shown='';IND.fail=0;render();return}
   if(t.closest('#indCopy')){copyInd();return}
   const is=t.closest('[data-is]');if(is){IND.sort=is.dataset.is;render();return}
   const go=t.closest('[data-go]');if(go){VIEW=go.dataset.go;render();return}
@@ -1451,7 +1496,7 @@ function subDay(){
 }
 
 /* ---------- Google Apps Script: sesión, usuarios y datos ---------- */
-const VER='3.2.1';
+const VER='3.3';
 const CRED=`<div class="cred">Desarrollado por Enrique Díaz Lerma · v${VER}<span class="sop">soporte · J. Madera</span></div>`;
 const ROLN={admin:'Administrador',jefe:'Jefe de almacén',captura:'Capturista',surtidor:'Surtidor A',recepcion:'Recepción',consulta:'Consulta',tv:'Pantalla TV'};
 const LOGO=$('.logo').src,L$=$('#login');
