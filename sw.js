@@ -1,7 +1,7 @@
 // Torre de Control CEDIS — guarda solo la app (página e íconos) para abrir sin internet.
 // Los datos viven en la hoja de Google; lo capturado sin señal lo guarda la app y lo sube sola.
-var CACHE = "torre-3.3";
-var ARCHIVOS = ["./", "index.html", "manifest.webmanifest", "icon-180.png", "icon-192.png", "icon-512.png"];
+var CACHE = "torre-3.4";
+var ARCHIVOS = ["./", "index.html", "manifest.webmanifest", "icon-180.png", "icon-192.png", "icon-512.png", "chart.umd.min.js"];
 
 self.addEventListener("install", function (e) {
   e.waitUntil(caches.open(CACHE).then(function (c) { return c.addAll(ARCHIVOS); }).then(function () { return self.skipWaiting(); }));
