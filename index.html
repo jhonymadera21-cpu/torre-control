@@ -453,6 +453,10 @@ body.xmas #congela{top:calc(var(--xl) + env(safe-area-inset-top,0px))}body.xmas 
 /* v3.5 usuarios: última conexión y versión */
 .usr td{vertical-align:top}.usr td small{display:block;color:var(--mut);font-size:13px;line-height:1.35}.usr .st{white-space:nowrap;display:inline-block}.usr .st+small{margin-top:4px}.uk{display:flex;gap:6px 18px;flex-wrap:wrap;margin:0 0 10px;font-weight:600}.uk span::before{content:"";display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:7px;background:var(--c)}
 @media (max-width:820px){.usr thead{display:none}.usr table,.usr tbody{display:block}.usr tr{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:9px 14px;padding:14px 0;border-bottom:1px solid var(--line)}.usr td{display:block;padding:0;border:0;text-align:left}.usr td[data-l]::before{content:attr(data-l);display:block;color:var(--mut);font-size:13px}.usr td.empty,.usr td.anc{grid-column:1/-1}}
+/* v3.5.1: Guardar siempre a la vista en las ventanas y aviso de que falta guardar */
+.mb>.row.end:last-child{position:sticky;bottom:-16px;margin:0 -16px -16px;padding:10px 16px 16px;background:var(--panel);border-top:1px solid var(--line);z-index:2}
+.avs{flex:1 0 100%;margin:0;background:var(--redsoft);color:var(--ink);border:1px solid var(--red);border-radius:8px;padding:9px 12px;font-weight:600;font-size:15px;line-height:1.35}
+@media (max-width:620px){.mb>.row.end:last-child{bottom:-14px;margin:0 -14px -14px;padding:10px 14px 14px}}
 </style>
 </head>
 <body>
@@ -1015,7 +1019,7 @@ function cgSheet(rid){const r=R.find(x=>x.id===rid);if(!r)return;const c=Object.
   <div class="row end"><button id="q_full" class="ghost">Ver detalle completo</button><span class="sp"></span><button id="q_x">Cerrar</button></div>`);
   const T=teamPicker($('#q_eq'),eqOf(c),c.cid),V=s>=3?teamPicker($('#q_v'),c.vid?[c.vid]:[],c.vid,{single:true}):null;
   $('#q_x').onclick=close;if(s===4)bindStep('q_e');
-  $('#q_full').onclick=()=>{close();const x=R.find(q=>q.id===rid);if(x)routeForm(x)};
+  $('#q_full').onclick=e=>{if(!close(e))return;const x=R.find(q=>q.id===rid);if(x)routeForm(x)};
   $('#q_go').onclick=()=>{if(!T.resp){toast('Elige el equipo de carga');return}
     const n=Object.assign({},c,{cid:T.resp,cn:pName(T.resp),eq:T.sel.slice(),en:T.sel.map(i=>pName(i))}),ch=[];
     const oe=eqOf(c).join();if(oe!==n.eq.join())ch.push('Equipo de carga: '+n.eq.map(i=>corto(pName(i))).join(', ')+' (resp. '+corto(n.cn)+')');
@@ -1671,10 +1675,27 @@ function vCat(){
 
 /* ---------- ventanas ---------- */
 const M=$('#modal');
-function close(){M.classList.remove('on');M.innerHTML='';render()}
-M.addEventListener('click',e=>{if(e.target===M)close()});
-document.addEventListener('keydown',e=>{if(e.key!=='Escape')return;if(M.classList.contains('on'))close();else if(document.body.classList.contains('tv'))setTV(false)});
-function open(html,wide){M.innerHTML=`<div class="mb${wide?' wide':''}">${html}</div>`;M.classList.add('on');const f=M.querySelector('input,select,textarea');if(f&&!('ontouchstart' in window))f.focus()}
+/* v3.5.1: una ventana de captura no se cierra por un clic afuera; si hay algo sin guardar, tampoco con Esc, y «Cancelar» pide confirmarlo */
+let MINI=null,MDN=null;
+const captura=()=>!!M.querySelector('input,select,textarea,.pick,.stp,[data-rs]');
+const foto=()=>[...M.querySelectorAll('input,select,textarea,.stp b,.pk.on')].map(e=>e.matches('b')?e.textContent:e.matches('.pk')?e.dataset.pk+(e.querySelector('.rs')?'*':''):e.type==='checkbox'||e.type==='radio'?+e.checked:e.value).join('|');
+const sucio=()=>M.classList.contains('on')&&MINI!==null&&!M.querySelector('#estTxt')&&captura()&&foto()!==MINI;
+function aviso(){const mb=M.querySelector('.mb'),fila=[...M.querySelectorAll('.row.end')].pop();if(!mb||!fila)return;
+  const bs=[...mb.querySelectorAll('button')].filter(b=>!b.hidden&&!b.disabled),p=bs.filter(b=>b.classList.contains('pri')&&!b.dataset.rs).pop(),x=bs.find(b=>b.onclick===close)||[...fila.querySelectorAll('button:not(.pri)')].pop();
+  const n=b=>'«'+(b.dataset.sg||b.textContent).replace(/^[^\p{L}]+/u,'').trim()+'»',s=sucio();
+  let a=fila.querySelector('.avs');if(!a){a=document.createElement('p');a.className='avs';a.setAttribute('role','alert');fila.prepend(a)}
+  a.textContent=s&&p?'Todavía no está guardado. Toca '+n(p)+' para registrarlo'+(x?' o '+n(x)+' para salir sin guardar.':'.'):'Esta ventana no se cierra tocando afuera. Para salir toca '+(x?n(x):'el botón de salir')+'.';
+  if(mb.animate&&!matchMedia('(prefers-reduced-motion:reduce)').matches){mb.animate([{transform:'none'},{transform:'translateX(-7px)'},{transform:'translateX(7px)'},{transform:'none'}],{duration:240});if(s&&p)p.animate([{boxShadow:'0 0 0 0 var(--red)'},{boxShadow:'0 0 0 7px transparent'}],{duration:650,iterations:2})}}
+/* con el evento de un botón (Cancelar, Cerrar) revisa si falta guardar; sin él cierra directo, como al guardar */
+function close(ev){const b=ev&&ev.currentTarget;
+  if(b&&sucio()&&(!b.dataset.sg||Date.now()-b.dataset.sgt<450)){if(!b.dataset.sg){b.dataset.sg=b.textContent;b.dataset.sgt=Date.now();aviso();b.textContent='¿Salir sin guardar? Toca otra vez'}return false}
+  M.classList.remove('on');M.innerHTML='';MINI=null;render();return true}
+const sigue=e=>{const b=M.querySelector('[data-sg]');if(b&&!b.contains(e.target)){b.textContent=b.dataset.sg;delete b.dataset.sg}if(e.type==='input'){const a=M.querySelector('.avs');if(a)a.remove()}};
+M.addEventListener('input',sigue);M.addEventListener('pointerdown',e=>{MDN=e.target;sigue(e)});
+M.addEventListener('click',e=>{if(e.target!==M||MDN!==M)return;if(captura())aviso();else close()});
+addEventListener('beforeunload',e=>{if(sucio()){e.preventDefault();e.returnValue=''}});
+document.addEventListener('keydown',e=>{if(e.key!=='Escape')return;if(M.classList.contains('on')){if(sucio())aviso();else close()}else if(document.body.classList.contains('tv'))setTV(false)});
+function open(html,wide){M.innerHTML=`<div class="mb${wide?' wide':''}">${html}</div>`;M.classList.add('on');MINI=null;Promise.resolve().then(()=>{if(M.classList.contains('on'))MINI=foto()});const f=M.querySelector('input,select,textarea');if(f&&!('ontouchstart' in window))f.focus()}
 const opt=(L,sel,fmt)=>L.map(x=>{const v=typeof x==='string'?x:x.id,t=fmt?fmt(x):(typeof x==='string'?x:x.nombre);return `<option value="${esc(v)}" ${v===sel?'selected':''}>${esc(t)}</option>`}).join('');
 const pplOpt=(sel,pref)=>{const L=C.personal.filter(p=>p.activo!==false||p.id===sel).slice().sort((a,b)=>(pref&&(a.fn===pref)!==(b.fn===pref)?(a.fn===pref?-1:1):0)||byName(a,b));return '<option value="">— Sin asignar —</option>'+L.map(p=>`<option value="${esc(p.id)}" ${p.id===sel?'selected':''}>${esc(p.nombre)}${estado(p.id)!=='Presente'?' · '+estado(p.id).toLowerCase():''}</option>`).join('')};
 function confirmBtn(btn,fn){btn.onclick=()=>{if(!btn.dataset.k){btn.dataset.k=1;btn.textContent='¿Seguro? Toca otra vez';return}fn()}}
@@ -1926,7 +1947,7 @@ function autoAct(v){/* se recarga sola cuando no hay nada abierto ni cambios por
   if(libre()){try{navigator.serviceWorker&&navigator.serviceWorker.getRegistration().then(g=>g&&g.update())}catch(_){}marca();setTimeout(()=>location.reload(),600);return}
   const b=$('#newv');if(b)b.hidden=false;setTimeout(()=>{if(libre()){marca();location.reload()}},30000)}
 if(!EN_GOOGLE){try{if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{})}catch(_){}}
-$('#newvB').onclick=()=>{try{window.top.location.reload()}catch(_){try{location.reload()}catch(__){toast('Cierra y vuelve a abrir la Torre de Control')}}};
+$('#newvB').onclick=()=>{if(sucio()){aviso();return}try{window.top.location.reload()}catch(_){try{location.reload()}catch(__){toast('Cierra y vuelve a abrir la Torre de Control')}}};
 $('#tvb').onclick=()=>setTV(!document.body.classList.contains('tv'));
 document.addEventListener('dblclick',e=>{if(document.body.classList.contains('tv')&&!e.target.closest('button'))setTV(false)});
 window.addEventListener('hashchange',()=>{const on=location.hash==='#tv';if(on!==document.body.classList.contains('tv'))setTV(on)});
@@ -1961,7 +1982,7 @@ function subDay(){
 }
 
 /* ---------- Google Apps Script: sesión, usuarios y datos ---------- */
-const VER='3.5';
+const VER='3.5.1';
 /* v3.5: con cada consulta va la versión y el tipo de equipo, para saber quién trabaja con una versión vieja */
 const QUE=()=>VER+'|'+(document.body.classList.contains('tv')?'tv':/Android|iPhone|iPad|Mobile/i.test(navigator.userAgent)?'cel':'pc')+'|'+(EN_GOOGLE?'web':'app');
 const CRED=`<div class="cred">Desarrollado por Enrique Díaz Lerma · v${VER}<span class="sop">soporte · J. Madera</span></div>`;
@@ -2065,7 +2086,7 @@ function verCambio(forz){
   if(forz)pantalla(`<form class="lg" id="cf">${cabLg('Hola, '+esc(corto(YO.nombre)))}<p style="margin:0">Antes de empezar, crea tu propia contraseña. Solo tú la vas a conocer.</p>${claveCampos(true)}${pie}${CRED}</form>`);
   else open(`<form class="lg" id="cf" style="box-shadow:none;border:0;padding:0;width:100%"><h3>Cambiar mi contraseña</h3>${claveCampos(false)}${pie}</form>`);
   $('#ca').focus();
-  $('#cx').onclick=()=>forz?salir():close();
+  $('#cx').onclick=e=>forz?salir():close(e);
   $('#cf').onsubmit=e=>{e.preventDefault();const a=$('#ca').value,n=$('#cn').value,c=$('#cc').value,m=$('#cm');
     if(n.length<8){m.textContent='La nueva contraseña debe tener al menos 8 caracteres.';return}
     if(n!==c){m.textContent='La nueva contraseña no coincide en los dos campos.';return}
